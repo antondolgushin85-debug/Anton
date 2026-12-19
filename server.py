@@ -1,4 +1,5 @@
 import asyncio
+from fallback import extract
 import logging
 from dataclasses import asdict
 from fast_flights import FlightQuery, Passengers, create_query
@@ -23,7 +24,7 @@ async def load_options(client, query):
     for attempt in range(2):
         try:
             response = await client.get(
-                "https://www.google.com/travel/flights",
+                "https://www.google.com/travel/flights" + ("/search" if attempt else ""),
                 params=query.params(),
                 headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
             )
@@ -35,6 +36,11 @@ async def load_options(client, query):
             try:
                 return parse(response.text)
             except Exception as exc:
+                recovered = extract(response.text)
+                if recovered:
+                    return recovered
+                import traceback
+                logging.warning("Flight parser line=%s bytes=%s", traceback.extract_tb(exc.__traceback__)[-1].lineno, len(response.content))
                 reason = "parse_" + type(exc).__name__
                 if "AF_initDataCallback" not in response.text:
                     reason = "missing_flight_data"
