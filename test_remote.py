@@ -59,3 +59,21 @@ class Remote(unittest.IsolatedAsyncioTestCase):
                     origin="ALA", destination="IST", departure="2030-01-15"))
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("search_url", response.json())
+
+    @patch.dict(os.environ, SEARCH_WORKER_KEY="abc", FLIGHT_RUNNER_KEY="xyz", GITHUB_CLIENT_SECRET="")
+    async def test_broker(self):
+        import asyncio
+        from remote import http_app
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=http_app()),
+                                     base_url="https://example.org") as client:
+            self.assertEqual((await client.get("/jobs")).status_code,401)
+            flight = dict(origin="ALA", destination="IST", departure="2030-01-15")
+            task = asyncio.create_task(client.post("/search", json=flight,
+                headers={"Authorization": "Bearer abc"}))
+            auth = {"Authorization": "Bearer xyz"}
+            job = (await client.get("/jobs",headers=auth)).json()
+            self.assertEqual(job["args"],flight)
+            payload = {"id":job["id"],"result":{"flights":[{"price":99}]}}
+            await client.post("/jobs",json=payload,headers=auth)
+            self.assertEqual((await task).json(),payload["result"])
+            self.assertEqual((await client.post("/jobs",json=payload,headers=auth)).status_code,410)
