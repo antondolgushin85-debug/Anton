@@ -32,3 +32,16 @@ class Remote(unittest.IsolatedAsyncioTestCase):
                                      base_url="https://example.org") as client:
             self.assertEqual((await client.post("/mcp")).status_code, 503)
             self.assertFalse((await client.get("/healthz")).json()["oauth_configured"])
+
+    @patch.dict(os.environ, PUBLIC_URL="", RENDER_EXTERNAL_URL="",
+                RAILWAY_PUBLIC_DOMAIN="flights.example.org", OWNER_GITHUB_ID="123",
+                GITHUB_CLIENT_ID="fake", GITHUB_CLIENT_SECRET="x"*40)
+    async def test_railway(self):
+        from remote import http_app
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=http_app()),
+                                     base_url="https://flights.example.org") as client:
+            self.assertEqual((await client.get("/healthz")).status_code, 200)
+            metadata = await client.get("/.well-known/oauth-authorization-server")
+            self.assertEqual(metadata.json()["authorization_endpoint"],
+                             "https://flights.example.org/authorize")
+            self.assertEqual((await client.post("/mcp")).status_code, 401)

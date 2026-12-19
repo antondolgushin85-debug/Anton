@@ -16,7 +16,10 @@ def authorized(claims, owner):
 
 def build():
     owner = setting("OWNER_GITHUB_ID")
-    url = (os.getenv("PUBLIC_URL") or setting("RENDER_EXTERNAL_URL")).rstrip("/")
+    url = os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL")
+    if not url:
+        url = "https://" + setting("RAILWAY_PUBLIC_DOMAIN")
+    url = url.rstrip("/")
     if not url.startswith("https://"):
         raise RuntimeError("HTTPS required")
     auth = GitHubProvider(
