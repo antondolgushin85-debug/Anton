@@ -39,6 +39,28 @@ def build():
         return await search_flights(**kwargs)
     return app
 
+def http_app():
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    ready = all(os.getenv(k, "").strip() for k in
+                ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "OWNER_EMAIL"))
+
+    async def status(request):
+        return JSONResponse({"service": "flights-mcp", "oauth_configured": ready})
+
+    async def locked(request):
+        return JSONResponse({"error": "OAuth setup required"}, status_code=503)
+
+    if not ready:
+        return Starlette(routes=[Route("/healthz", status),
+                                 Route("/{path:path}", locked, methods=["GET", "POST", "DELETE"])])
+    app = build().http_app(path="/mcp", stateless_http=True)
+    app.routes.insert(0, Route("/healthz", status))
+    return app
+
+
 if __name__ == "__main__":
-    build().run(transport="http", host="0.0.0.0", port=int(os.getenv("PORT", "8000")),
-                path="/mcp", stateless_http=True)
+    import uvicorn
+    uvicorn.run(http_app(), host="0.0.0.0", port=int(os.getenv("PORT", "8000")), access_log=False)
