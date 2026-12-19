@@ -32,3 +32,16 @@ class Remote(unittest.IsolatedAsyncioTestCase):
                                      base_url="https://example.org") as client:
             self.assertEqual((await client.post("/mcp")).status_code, 503)
             self.assertFalse((await client.get("/healthz")).json()["oauth_configured"])
+
+    @patch.dict(os.environ, SEARCH_WORKER_KEY="fake")
+    @patch("httpx.AsyncClient.post")
+    async def test_forwarding(self, post):
+        from remote import forwarded
+        from datetime import date
+        post.return_value = httpx.Response(200, request=httpx.Request("POST","https://example.org"),
+                                          json={"flights":[{"price":99}]})
+        data = await forwarded("https://example.org/search",{"departure":date(2030,1,15)})
+        self.assertEqual(data["flights"][0]["price"],99)
+        self.assertEqual(post.call_args.kwargs["json"], {"departure":"2030-01-15"})
+        with self.assertRaises(ValueError):
+            await forwarded("http://example.org",{})

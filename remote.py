@@ -1,3 +1,5 @@
+import httpx
+import json
 import os
 from functools import wraps
 from fastmcp import FastMCP
@@ -34,8 +36,26 @@ def build():
         token = get_access_token()
         if not token or not authorized(token.claims, owner):
             raise PermissionError("Доступ разрешён только владельцу.")
+        endpoint = os.getenv("SEARCH_WORKER_URL")
+        if endpoint:
+            try:
+                data = await forwarded(endpoint, kwargs)
+                if data.get("flights"):
+                    return data
+            except (httpx.HTTPError, ValueError):
+                pass
         return await search_flights(**kwargs)
     return app
+
+async def forwarded(endpoint, kwargs):
+    if not endpoint.startswith("https://"):
+        raise ValueError("HTTPS required")
+    async with httpx.AsyncClient(timeout=40) as client:
+        res = await client.post(endpoint, json=json.loads(json.dumps(kwargs, default=str)),
+                                headers={"Authorization": "Bearer " + setting("SEARCH_WORKER_KEY")})
+        res.raise_for_status()
+        return res.json()
+
 
 def http_app():
     from starlette.applications import Starlette
