@@ -93,6 +93,15 @@ async def search_flights(
                 break
     except SearchFailure as exc:
         if str(exc).startswith("parse_") or str(exc) == "missing_flight_data":
+            try:
+                from cards import rendered
+                rows, status = await asyncio.wait_for(rendered(query, nonstop, limit), timeout=30)
+                logging.info("Flight cards: %s count=%d", status, len(rows))
+                if rows:
+                    result["flights"] = rows
+                    return result
+            except Exception as error:
+                logging.warning("Flight cards: %s", type(error).__name__)
             from fallback import search_alternate
             try:
                 result["flights"] = await asyncio.wait_for(asyncio.to_thread(

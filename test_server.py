@@ -60,11 +60,20 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["error_code"], "google_access_limited")
         get.assert_awaited_once()
 
+    @patch("cards.rendered", return_value=([], "no_cards"))
     @patch("fallback.search_alternate", return_value=[{"price": 100}])
     @patch("server.load_options")
-    async def test_recover(self, load, alternate):
+    async def test_recover(self, load, alternate, rendered):
         from server import SearchFailure
         load.side_effect = SearchFailure("parse_IndexError")
         _, data = await mcp.call_tool("search_flights", args)
         self.assertEqual(data["flights"], [{"price": 100}])
         self.assertNotIn("warning", data)
+
+    def test_cards(self):
+        from cards import cards
+        direct = "From 100 euros. Nonstop flight with A. Leaves B. Total duration 2 hr. Select flight"
+        other = direct.replace("Nonstop", "1 stop")
+        self.assertEqual(len(cards([direct, direct, other], True, 3)), 1)
+        self.assertEqual(len(cards([other, direct], False, 2)), 2)
+        self.assertEqual(cards(["From somewhere"], False, 1), [])
