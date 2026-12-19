@@ -33,10 +33,7 @@ python3 -m venv .venv
 ## Подключение к ChatGPT через Render
 
 1. Для локального запуска регистрация не нужна. Для внешнего сервера настройте авторизацию владельца по инструкции ниже.
-2. В https://console.cloud.google.com/auth/clients настройте Google Auth Platform для личного использования. Для внешнего приложения в режиме Testing добавьте свой аккаунт в Test users. Создайте OAuth Client типа Web application. Сохраните Client ID и Client secret. Разрешения нужны только для идентификации и адреса электронной почты.
-3. Загрузите содержимое архива в корень приватного Git-репозитория без секретов. На https://dashboard.render.com выберите New → Blueprint и подключите репозиторий. Введите OWNER_EMAIL (основной адрес Google), GOOGLE_CLIENT_ID, и GOOGLE_CLIENT_SECRET в настройках сервиса. Бесплатный план может уходить в спящий режим. Адрес сервиса берётся из RENDER_EXTERNAL_URL автоматически.
-4. Скопируйте фактический HTTPS-адрес Render. В Google OAuth Client добавьте в Authorized redirect URIs адрес сервиса с окончанием /auth/callback, например https://flights-example.onrender.com/auth/callback. Сохраните изменения.
-5. В веб-версии ChatGPT в настройках приложений включите режим разработчика, если он доступен. Создайте приложение с адресом сервиса, заканчивающимся на /mcp, и авторизацией OAuth с динамической регистрацией. Данные Google Client остаются на Render. Если ChatGPT показывает другой адрес возврата, проверьте его и добавьте точный адрес ChatGPT в allowed_client_redirect_uris в remote.py перед повторным развёртыванием.
-6. Подключите приложение под указанной учётной записью Google. Проверьте поиск на будущую дату. После пересоздания экземпляра Render может потребоваться повторное подключение из-за временного хранилища OAuth. Используйте один экземпляр.
-
-Другой хостинг должен завершать TLS и передавать PUBLIC_URL с внешним HTTPS-адресом без пути. Установите requirements-remote.txt, запустите python remote.py. Для всех тестов используйте python -m unittest. Не включайте логирование сетевых запросов с ключами.
+2. В Render создайте сервис по render.yaml. Укажите числовой ID владельца GitHub в OWNER_GITHUB_ID. Без учётных данных OAuth поиск закрыт. Статус доступен по /healthz.
+3. В https://github.com/settings/applications/new создайте OAuth App. Homepage URL — публичный адрес сервиса Render, Authorization callback URL — тот же адрес с /auth/callback. Авторизация запрашивает read:user для проверки ID.
+4. В Render → Environment сохраните Client ID в GITHUB_CLIENT_ID и Client secret в GITHUB_CLIENT_SECRET. Не публикуйте секрет. Перезапустите сервис.
+5. В ChatGPT в режиме разработчика подключите адрес сервиса с /mcp через OAuth с динамической регистрацией. Подтвердите вход в GitHub. После перезапуска бесплатного экземпляра может понадобиться повторное подключение.

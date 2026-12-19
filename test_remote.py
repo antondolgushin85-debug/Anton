@@ -6,15 +6,13 @@ from remote import build, authorized
 
 class Remote(unittest.IsolatedAsyncioTestCase):
     def test_owner(self):
-        for email, verified, allowed in [('a@example.org', True, True),
-                                         ('b@example.org', True, False),
-                                         ('a@example.org', False, False)]:
-            self.assertEqual(authorized(dict(google_user_data=dict(email=email,
-                verified_email=verified)), 'a@example.org'), allowed)
+        self.assertTrue(authorized({"sub": "123"}, "123"))
+        self.assertFalse(authorized({"sub": "124"}, "123"))
+        self.assertFalse(authorized({}, "123"))
 
     @patch.dict(os.environ, PUBLIC_URL='https://example.org',
-                OWNER_EMAIL='a@example.org', GOOGLE_CLIENT_ID='fake',
-                GOOGLE_CLIENT_SECRET='x'*40)
+                OWNER_GITHUB_ID='123', GITHUB_CLIENT_ID='fake',
+                GITHUB_CLIENT_SECRET='x'*40)
     async def test_http(self):
         server = build()
         tool = await server.get_tool("search_flights")
@@ -27,7 +25,7 @@ class Remote(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.status_code,200)
             self.assertTrue(res.json()["authorization_endpoint"].startswith("https://example.org/"))
 
-    @patch.dict(os.environ, GOOGLE_CLIENT_SECRET="")
+    @patch.dict(os.environ, GITHUB_CLIENT_SECRET="")
     async def test_locked(self):
         from remote import http_app
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=http_app()),

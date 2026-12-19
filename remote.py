@@ -1,7 +1,7 @@
 import os
 from functools import wraps
 from fastmcp import FastMCP
-from fastmcp.server.auth.providers.google import GoogleProvider
+from fastmcp.server.auth.providers.github import GitHubProvider
 from fastmcp.server.dependencies import get_access_token
 from server import search_flights
 
@@ -12,20 +12,18 @@ def setting(name):
     return value
 
 def authorized(claims, owner):
-    user = claims.get("google_user_data") or {}
-    return (user.get("verified_email") is True and
-            str(user.get("email") or "").casefold() == owner.casefold())
+    return owner.isdecimal() and claims.get("sub") == owner
 
 def build():
-    owner = setting("OWNER_EMAIL")
+    owner = setting("OWNER_GITHUB_ID")
     url = (os.getenv("PUBLIC_URL") or setting("RENDER_EXTERNAL_URL")).rstrip("/")
     if not url.startswith("https://"):
         raise RuntimeError("HTTPS required")
-    auth = GoogleProvider(
-        client_id=setting("GOOGLE_CLIENT_ID"),
-        client_secret=setting("GOOGLE_CLIENT_SECRET"),
+    auth = GitHubProvider(
+        client_id=setting("GITHUB_CLIENT_ID"),
+        client_secret=setting("GITHUB_CLIENT_SECRET"),
         base_url=url, redirect_path="/auth/callback",
-        required_scopes=["openid", "https://www.googleapis.com/auth/userinfo.email"],
+        required_scopes=["read:user"],
         allowed_client_redirect_uris=["https://chatgpt.com/connector_platform_oauth_redirect",
                                       "https://chatgpt.com/connector/oauth/*"])
     app = FastMCP("Google Flights via Fast-Flights", auth=auth)
@@ -45,10 +43,10 @@ def http_app():
     from starlette.routing import Route
 
     ready = all(os.getenv(k, "").strip() for k in
-                ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "OWNER_EMAIL"))
+                ("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "OWNER_GITHUB_ID"))
 
     async def status(request):
-        return JSONResponse({"service": "flights-mcp", "oauth_configured": ready})
+        return JSONResponse({"service": "flights-mcp", "provider": "github", "oauth_configured": ready})
 
     async def locked(request):
         return JSONResponse({"error": "OAuth setup required"}, status_code=503)
