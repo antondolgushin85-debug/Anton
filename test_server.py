@@ -43,3 +43,19 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         for extra in [dict(origin="12"), dict(adults=0), dict(return_date="2030-04-01")]:
             with self.assertRaises(Exception):
                 await mcp.call_tool("search_flights", dict(args, **extra))
+
+    @patch("httpx.AsyncClient.get")
+    async def test_retry(self, get):
+        page = httpx.Response(200, request=httpx.Request("GET","https://www.google.com"))
+        get.side_effect = [httpx.ReadTimeout("timeout"), page]
+        with patch("server.parse", return_value=[]):
+            _, data = await mcp.call_tool("search_flights", args)
+        self.assertEqual(get.await_count, 2)
+        self.assertNotIn("error_code", data)
+
+    @patch("httpx.AsyncClient.get")
+    async def test_limit(self, get):
+        get.return_value = httpx.Response(429, request=httpx.Request("GET","https://www.google.com"))
+        _, data = await mcp.call_tool("search_flights", args)
+        self.assertEqual(data["error_code"], "google_access_limited")
+        get.assert_awaited_once()

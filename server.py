@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from dataclasses import asdict
 from fast_flights import FlightQuery, Passengers, create_query
@@ -12,6 +13,38 @@ from mcp.types import ToolAnnotations
 
 mcp = FastMCP("Google Flights via Fast-Flights")
 logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+class SearchFailure(Exception):
+    pass
+
+
+async def load_options(client, query):
+    for attempt in range(2):
+        try:
+            response = await client.get(
+                "https://www.google.com/travel/flights",
+                params=query.params(),
+                headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"},
+            )
+            if response.status_code in (403, 429) or "/sorry/" in response.url.path:
+                raise SearchFailure("google_access_limited")
+            if response.url.host == "consent.google.com":
+                raise SearchFailure("google_consent")
+            response.raise_for_status()
+            try:
+                return parse(response.text)
+            except Exception as exc:
+                reason = "parse_" + type(exc).__name__
+                if "AF_initDataCallback" not in response.text:
+                    reason = "missing_flight_data"
+        except httpx.HTTPStatusError as exc:
+            reason = "http_" + str(exc.response.status_code)
+        except httpx.HTTPError as exc:
+            reason = type(exc).__name__
+        if attempt == 0:
+            await asyncio.sleep(1)
+    raise SearchFailure(reason)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
@@ -44,10 +77,7 @@ async def search_flights(
                   round_trip=bool(return_date), flights=[])
     try:
         async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
-            response = await client.get("https://www.google.com/travel/flights",
-                params=query.params(), headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"})
-            response.raise_for_status()
-            options = parse(response.text)
+            options = await load_options(client, query)
         for item in options:
             if not item.flights or (nonstop and len(item.flights) != 1):
                 continue
@@ -55,7 +85,8 @@ async def search_flights(
                 stops=len(item.flights)-1, segments=[asdict(s) for s in item.flights]))
             if len(result["flights"]) >= limit:
                 break
-    except Exception:
+    except SearchFailure as exc:
+        result["error_code"] = str(exc)
         result["warning"] = "Не удалось получить или разобрать данные Google. Проверьте поиск по ссылке."
     if not result["flights"]:
         result.setdefault("warning", "Вариантов в ответе нет. Проверьте поиск по ссылке.")
