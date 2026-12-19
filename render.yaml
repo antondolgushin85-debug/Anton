@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: flights-mcp
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-remote.txt
+    startCommand: python remote.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: OWNER_EMAIL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false

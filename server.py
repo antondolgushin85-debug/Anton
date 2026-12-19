@@ -1,0 +1,66 @@
+import logging
+from dataclasses import asdict
+from fast_flights import FlightQuery, Passengers, create_query
+from fast_flights.parser import parse
+from datetime import date
+from typing import Literal
+
+import httpx
+from mcp.server.fastmcp import FastMCP
+from pydantic import Field
+from mcp.types import ToolAnnotations
+
+mcp = FastMCP("Google Flights via Fast-Flights")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+async def search_flights(
+    *,
+    origin: str = Field(pattern="^[A-Za-z]{3}$"),
+    destination: str = Field(pattern="^[A-Za-z]{3}$"),
+    departure: date,
+    return_date: date | None = None,
+    adults: int = Field(default=1, ge=1, le=9),
+    currency: str = Field(default="USD", pattern="^[A-Za-z]{3}$"),
+    cabin: Literal["economy", "premium", "business", "first"] = "economy",
+    nonstop: bool = False,
+    limit: int = Field(default=10, ge=1, le=30),
+) -> dict[str, object]:
+    """Google Flights по IATA и датам YYYY-MM-DD. При поиске туда-обратно
+    показаны варианты вылета туда с ценой поездки. Обратный рейс выберите по ссылке."""
+    origin, destination = origin.upper(), destination.upper()
+    if origin == destination or (return_date and return_date < departure):
+        raise ValueError("Проверьте аэропорты и порядок дат.")
+    routes = [FlightQuery(departure.isoformat(), origin, destination)]
+    if return_date:
+        routes.append(FlightQuery(return_date.isoformat(), destination, origin))
+    query = create_query(flights=routes, passengers=Passengers(adults=adults),
+                         trip="round-trip" if return_date else "one-way",
+                         currency=currency.upper(), language="en",
+                         seat="premium-economy" if cabin == "premium" else cabin,
+                         max_stops=0 if nonstop else None)
+    result = dict(search_url=query.url(), currency=currency.upper(),
+                  round_trip=bool(return_date), flights=[])
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
+            response = await client.get("https://www.google.com/travel/flights",
+                params=query.params(), headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"})
+            response.raise_for_status()
+            options = parse(response.text)
+        for item in options:
+            if not item.flights or (nonstop and len(item.flights) != 1):
+                continue
+            result["flights"].append(dict(price=item.price, airlines=item.airlines,
+                stops=len(item.flights)-1, segments=[asdict(s) for s in item.flights]))
+            if len(result["flights"]) >= limit:
+                break
+    except Exception:
+        result["warning"] = "Не удалось получить или разобрать данные Google. Проверьте поиск по ссылке."
+    if not result["flights"]:
+        result.setdefault("warning", "Вариантов в ответе нет. Проверьте поиск по ссылке.")
+    return result
+
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")
