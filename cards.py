@@ -34,6 +34,9 @@ async def rendered(query, nonstop, limit):
             try:
                 await page.wait_for_selector(selector, state="attached", timeout=11000)
             except TimeoutError:
+                import os
+                if os.getenv("FLIGHTS_SMOKE") == "1":
+                    print("Probe page", (await page.locator("body").inner_text())[:800].replace("\n"," "), flush=True)
                 return [], "no_cards"
             labels = await page.locator(selector).evaluate_all(
                 "nodes => nodes.map(n => n.getAttribute('aria-label'))")

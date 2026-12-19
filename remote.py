@@ -72,4 +72,5 @@ if __name__ == "__main__":
             origin="ALA", destination="IST", departure=(date.today()+timedelta(days=28)).isoformat(),
             nonstop=True, currency="KZT")))
         print("Flight self-test:", result.get("error_code", "ok"), len(result["flights"]), flush=True)
+        os.environ.pop("FLIGHTS_SMOKE", None)
     uvicorn.run(http_app(), host="0.0.0.0", port=int(os.getenv("PORT", "8000")), access_log=False)
