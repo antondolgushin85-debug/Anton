@@ -27,13 +27,14 @@ async def rendered(query, nonstop, limit):
         browser = await engine.chromium.launch(executable_path=shutil.which("chromium"))
         try:
             page = await browser.new_page(locale="en-US")
-            from urllib.parse import urlencode
+            from fli.search._proto import encode_tfs_payload, encode_tfs_segment
             data = query.pb()
-            leg = data.data[0]
-            target = query.url()
-            if len(data.data) == 1 and len(data.passengers) == 1 and data.seat == 1:
-                terms = ("nonstop " if nonstop else "") + "one way flights from " + leg.from_airport.airport + " to " + leg.to_airport.airport + " on " + leg.date
-                target = "https://www.google.com/travel/flights?" + urlencode(dict(q=terms, hl="en", curr=query.currency))
+            segments = b"".join(encode_tfs_segment(
+                leg.from_airport.airport, leg.to_airport.airport, leg.date,
+                max_stops=0 if nonstop else None) for leg in data.data)
+            code = encode_tfs_payload(segments, is_one_way=len(data.data)==1,
+                passengers=list(data.passengers), seat=data.seat, pin_max_u64=True)
+            target = f"https://www.google.com/travel/flights/search?tfs={code}&hl=en&curr={query.currency}"
             response = await page.goto(target, wait_until="domcontentloaded", timeout=15000)
             if not response or not response.ok or urlparse(page.url).hostname != "www.google.com":
                 return [], "page_unavailable"
@@ -41,9 +42,11 @@ async def rendered(query, nonstop, limit):
             try:
                 await page.wait_for_selector(selector, state="attached", timeout=11000)
             except TimeoutError:
-                import os
-                if os.getenv("FLIGHTS_SMOKE") == "1":
-                    print("Probe page", (await page.locator("body").inner_text())[:420].replace("\n"," "), flush=True)
+                body = await page.locator("body").inner_text(timeout=1500)
+                if "Find cheap flights to anywhere" in body:
+                    return [], "landing_page"
+                if "unusual traffic" in body.lower():
+                    return [], "access_limited"
                 return [], "no_cards"
             labels = await page.locator(selector).evaluate_all(
                 "nodes => nodes.map(n => n.getAttribute('aria-label'))")

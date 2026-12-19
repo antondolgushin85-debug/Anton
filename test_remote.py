@@ -45,3 +45,17 @@ class Remote(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(metadata.json()["authorization_endpoint"],
                              "https://flights.example.org/authorize")
             self.assertEqual((await client.post("/mcp")).status_code, 401)
+
+    @patch.dict(os.environ, SEARCH_WORKER_KEY="test-key", GITHUB_CLIENT_SECRET="")
+    async def test_worker(self):
+        from remote import http_app
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=http_app()),
+                                     base_url="https://example.org") as client:
+            self.assertEqual((await client.post("/search")).status_code,401)
+            client.headers["Authorization"] = "Bearer test-key"
+            self.assertEqual((await client.post("/search",json={})).status_code,422)
+            with patch("server.load_options", return_value=[]):
+                response = await client.post("/search", json=dict(
+                    origin="ALA", destination="IST", departure="2030-01-15"))
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("search_url", response.json())
