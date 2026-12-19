@@ -46,3 +46,40 @@ def extract(html):
         if options:
             return options
     return []
+
+
+def search_alternate(origin, destination, departure, return_date, adults, currency, cabin, nonstop, limit):
+    from fli.models import (Airport as Code, PassengerInfo, SeatType, MaxStops,
+                            SortBy, FlightSearchFilters, FlightSegment, TripType)
+    from fli.search import SearchFlights
+
+    def segment(a, b, day):
+        return FlightSegment(departure_airport=[[Code[a], 0]], arrival_airport=[[Code[b], 0]],
+                             travel_date=day.isoformat())
+
+    routes = [segment(origin, destination, departure)]
+    if return_date:
+        routes.append(segment(destination, origin, return_date))
+    filters = FlightSearchFilters(
+        trip_type=TripType.ROUND_TRIP if return_date else TripType.ONE_WAY,
+        passenger_info=PassengerInfo(adults=adults), flight_segments=routes,
+        seat_type=SeatType["PREMIUM_ECONOMY" if cabin == "premium" else cabin.upper()],
+        stops=MaxStops.NON_STOP if nonstop else MaxStops.ANY, sort_by=SortBy.CHEAPEST)
+    rows = SearchFlights().search(filters, currency=currency, language="en", top_n=min(3, limit))
+    results = []
+    for row in rows or []:
+        parts = row if isinstance(row, tuple) else (row,)
+        if nonstop and any(p.stops for p in parts):
+            continue
+        last = parts[-1]
+        if last.currency and last.currency.upper() != currency:
+            continue
+        results.append(dict(price=last.price, airlines=list(dict.fromkeys(
+            leg.airline.value for leg in parts[0].legs)), stops=parts[0].stops,
+            segments=[leg.model_dump(mode="json", include={"flight_number", "departure_datetime",
+                "arrival_datetime", "duration", "aircraft"}) | dict(
+                origin=leg.departure_airport.name, destination=leg.arrival_airport.name,
+                airline=leg.airline.name) for leg in parts[0].legs]))
+        if len(results) >= limit:
+            break
+    return results

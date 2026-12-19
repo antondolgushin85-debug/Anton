@@ -59,3 +59,12 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         _, data = await mcp.call_tool("search_flights", args)
         self.assertEqual(data["error_code"], "google_access_limited")
         get.assert_awaited_once()
+
+    @patch("fallback.search_alternate", return_value=[{"price": 100}])
+    @patch("server.load_options")
+    async def test_recover(self, load, alternate):
+        from server import SearchFailure
+        load.side_effect = SearchFailure("parse_IndexError")
+        _, data = await mcp.call_tool("search_flights", args)
+        self.assertEqual(data["flights"], [{"price": 100}])
+        self.assertNotIn("warning", data)

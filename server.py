@@ -92,6 +92,16 @@ async def search_flights(
             if len(result["flights"]) >= limit:
                 break
     except SearchFailure as exc:
+        if str(exc).startswith("parse_") or str(exc) == "missing_flight_data":
+            from fallback import search_alternate
+            try:
+                result["flights"] = await asyncio.wait_for(asyncio.to_thread(
+                    search_alternate, origin, destination, departure, return_date, adults,
+                    currency.upper(), cabin, nonstop, limit), timeout=25)
+                if result["flights"]:
+                    return result
+            except Exception as err:
+                logging.warning("Alternate search failed: %s", type(err).__name__)
         result["error_code"] = str(exc)
         result["warning"] = "Не удалось получить или разобрать данные Google. Проверьте поиск по ссылке."
     if not result["flights"]:
