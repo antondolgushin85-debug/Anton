@@ -61,4 +61,12 @@ def http_app():
 
 if __name__ == "__main__":
     import uvicorn
+    if os.getenv("FLIGHTS_SMOKE") == "1":
+        import asyncio
+        from datetime import date, timedelta
+        from server import mcp
+        _, result = asyncio.run(mcp.call_tool("search_flights", dict(
+            origin="ALA", destination="IST", departure=(date.today()+timedelta(days=28)).isoformat(),
+            nonstop=True, currency="KZT")))
+        print("Flight self-test:", result.get("error_code", "ok"), len(result["flights"]), flush=True)
     uvicorn.run(http_app(), host="0.0.0.0", port=int(os.getenv("PORT", "8000")), access_log=False)
