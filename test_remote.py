@@ -45,3 +45,20 @@ class Remote(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(post.call_args.kwargs["json"], {"departure":"2030-01-15"})
         with self.assertRaises(ValueError):
             await forwarded("http://example.org",{})
+
+    @patch.dict(os.environ, PUBLIC_URL='https://example.org', OWNER_GITHUB_ID='123',
+                GITHUB_CLIENT_ID='fake', GITHUB_CLIENT_SECRET='x'*40,
+                SEARCH_WORKER_URL='https://example.org/search')
+    @patch("remote.get_access_token")
+    @patch("remote.forwarded",return_value={"flights":[{"price":100}]})
+    async def test_mcp_gateway(self, forward, token):
+        from fastmcp import Client
+        token.return_value.claims = {"sub":"123"}
+        async with Client(build()) as client:
+            args = dict(origin="ALA",destination="IST",departure="2030-01-15")
+            result = await client.call_tool("search_flights",args)
+            self.assertEqual(result.data["flights"][0]["price"],100)
+            token.return_value.claims = {"sub":"432"}
+            denied = await client.call_tool("search_flights",args,raise_on_error=False)
+            self.assertTrue(denied.is_error)
+            forward.assert_awaited_once()

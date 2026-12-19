@@ -84,9 +84,16 @@ if __name__ == "__main__":
     if os.getenv("FLIGHTS_SMOKE") == "1":
         import asyncio
         from datetime import date, timedelta
-        from server import mcp
-        _, result = asyncio.run(mcp.call_tool("search_flights", dict(
-            origin="ALA", destination="IST", departure=(date.today()+timedelta(days=28)).isoformat(),
-            nonstop=True, currency="KZT")))
-        print("Flight self-test:", result.get("error_code", "ok"), len(result["flights"]), flush=True)
+        probe = dict(origin="ALA", destination="IST",
+                     departure=(date.today()+timedelta(days=28)).isoformat(),
+                     nonstop=True, currency="KZT")
+        try:
+            if os.getenv("SEARCH_WORKER_URL"):
+                result = asyncio.run(forwarded(setting("SEARCH_WORKER_URL"), probe))
+            else:
+                from server import mcp
+                _, result = asyncio.run(mcp.call_tool("search_flights", probe))
+            print("Flight self-test:", result.get("error_code", "ok"), len(result["flights"]), flush=True)
+        except Exception as error:
+            print("Flight self-test:", type(error).__name__, flush=True)
     uvicorn.run(http_app(), host="0.0.0.0", port=int(os.getenv("PORT", "8000")), access_log=False)
